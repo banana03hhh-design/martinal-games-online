@@ -1,19 +1,21 @@
 'use strict';
 // Martial Games: servidor online (Node.js puro, sem dependências).
-// Serve o jogo (public/index.html) e as salas via WebSocket, na mesma porta.
+// Serve o jogo (index.html na mesma pasta do server.js; também aceita public/index.html) e as salas via WebSocket, na mesma porta.
 const vm=require('vm'),http=require('http'),fs=require('fs'),path=require('path'),crypto=require('crypto');
-const PORT=+process.env.PORT||3000,CD=+process.env.COUNTDOWN||30,MAX=10,PUB=path.join(__dirname,'public');
+const PORT=+process.env.PORT||3000,CD=+process.env.COUNTDOWN||30,MAX=10;
+const HTML_FILE=[path.join(__dirname,'index.html'),path.join(__dirname,'public','index.html')].find(f=>fs.existsSync(f));
+const GLUE_FILE=path.join(__dirname,'game-glue.js');
+for(const [nome,f] of [['index.html',HTML_FILE],['game-glue.js',GLUE_FILE]])if(!f||!fs.existsSync(f)){console.error('ERRO: arquivo '+nome+' não encontrado ao lado do server.js ('+__dirname+'). Envie '+nome+' para a mesma pasta do server.js.');process.exit(1)}
 const MAXROOMS=300,MAXCONN=3000,GUID='258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 const rooms=new Map(),conns=new Set(),rnd=(a,b)=>a+Math.random()*(b-a),SPEED=+process.env.SPEED||1;
-const GAME=fs.readFileSync(path.join(PUB,'index.html'),'utf8').match(/<script>([\s\S]*?)<\/script>/)[1],GLUE=fs.readFileSync(path.join(__dirname,'game-glue.js'),'utf8');
+const GAME=fs.readFileSync(HTML_FILE,'utf8').match(/<script>([\s\S]*?)<\/script>/)[1],GLUE=fs.readFileSync(GLUE_FILE,'utf8');
 const MIR=['it','tr','cd','sig','lv','hl','hs','ht','hr','hp'],shuf=a=>a.map(x=>[Math.random(),x]).sort((p,q)=>p[0]-q[0]).map(x=>x[1]);
 const BOTN=['Rafa','Lia','Theo','Nina','Bruno','Kaua','Duda','Igor','Maju','Caio','Bia','Leo','Vini','Ana'];
-const MIME={'.html':'text/html; charset=utf-8','.js':'text/javascript','.json':'application/json','.png':'image/png'};
 const srv=http.createServer((q,r)=>{
   if(q.url==='/health'){r.writeHead(200);return r.end('ok')}
-  let f=decodeURIComponent(q.url.split('?')[0]);if(f==='/')f='/index.html';
-  const p=path.join(PUB,path.normalize(f));if(!p.startsWith(PUB)){r.writeHead(403);return r.end()}
-  fs.readFile(p,(e,d)=>{if(e){r.writeHead(404);return r.end('404')}r.writeHead(200,{'Content-Type':MIME[path.extname(p)]||'application/octet-stream'});r.end(d)})});
+  // só o index.html é público; server.js e game-glue.js nunca são enviados ao navegador
+  const f=q.url.split('?')[0];if(f!=='/'&&f!=='/index.html'){r.writeHead(404);return r.end('404')}
+  fs.readFile(HTML_FILE,(e,d)=>{if(e){r.writeHead(500);return r.end('erro')}r.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});r.end(d)})});
 // ---- WebSocket (RFC 6455) mínimo ----
 function frame(op,pl){const n=pl.length;let h;if(n<126)h=Buffer.from([128|op,n]);else if(n<65536){h=Buffer.alloc(4);h[0]=128|op;h[1]=126;h.writeUInt16BE(n,2)}else{h=Buffer.alloc(10);h[0]=128|op;h[1]=127;h.writeBigUInt64BE(BigInt(n),2)}return Buffer.concat([h,pl])}
 const tx=(c,o)=>{if(!c.sock.destroyed)c.sock.write(frame(1,Buffer.from(JSON.stringify(o))))};
